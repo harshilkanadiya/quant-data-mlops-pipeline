@@ -1,0 +1,6 @@
+websockets
+httpx
+pydantic
+polars
+pyarrow
+pytest
