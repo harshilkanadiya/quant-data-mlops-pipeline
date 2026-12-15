@@ -4,3 +4,7 @@ pydantic
 polars
 pyarrow
 pytest
+numpy
+scikit-learn
+lightgbm
+xgboost
