@@ -68,6 +68,70 @@ def test_fill_missing_minutes_restores_gaps():
     assert gap_row["volume"] == 0.0
 
 
+def test_fill_missing_minutes_marks_only_invented_rows():
+    full = make_candles(30)
+    gappy = full.filter(~pl.col("time").is_between(START + timedelta(minutes=10), START + timedelta(minutes=14)))
+    filled = features.fill_missing_minutes(gappy)
+    invented = filled.filter(pl.col("is_filled"))["time"].to_list()
+    assert invented == [START + timedelta(minutes=m) for m in range(10, 15)]
+    assert filled["is_filled"].sum() == 5
+
+
+OUTAGE_START, OUTAGE_MINUTES = 2000, 120
+
+
+def make_outage_candles(minutes: int = 5000) -> pl.DataFrame:
+    """Random-walk candles with an outage: minutes 2000-2119 never arrived from Binance."""
+    full = make_candles(minutes, seed=11)
+    outage = pl.col("time").is_between(
+        START + timedelta(minutes=OUTAGE_START),
+        START + timedelta(minutes=OUTAGE_START + OUTAGE_MINUTES - 1),
+    )
+    return full.filter(~outage)
+
+
+def test_features_skip_outage_and_the_day_after_it():
+    df = build_features(make_outage_candles())
+    minutes = ((df["time"] - START).dt.total_minutes()).to_list()
+    first_clean_after = OUTAGE_START + OUTAGE_MINUTES + features.WARMUP_MINUTES - 1
+    assert not [m for m in minutes if OUTAGE_START <= m < first_clean_after]
+    assert OUTAGE_START - 1 in minutes
+    assert first_clean_after in minutes
+    assert "is_filled" not in df.columns
+
+
+def test_features_after_outage_match_data_that_never_had_one():
+    # A row far enough after the outage must be identical to the same row computed
+    # from data that starts after the outage: the outage cannot leak into it.
+    candles = make_outage_candles()
+    after = START + timedelta(minutes=OUTAGE_START + OUTAGE_MINUTES)
+    row_time = after + timedelta(minutes=features.WARMUP_MINUTES + 100)
+    with_outage = build_features(candles).filter(pl.col("time") == row_time)
+    clean_only = build_features(candles.filter(pl.col("time") >= after)).filter(pl.col("time") == row_time)
+    assert with_outage.height == 1
+    # approx: rolling sums carry ~1e-19 floating-point rounding from earlier rows
+    a = with_outage.select(FEATURE_COLUMNS).row(0, named=True)
+    b = clean_only.select(FEATURE_COLUMNS).row(0, named=True)
+    assert a == pytest.approx(b, rel=1e-12)
+
+
+def test_labels_never_reach_across_an_outage():
+    candles = make_outage_candles()
+    labelled = dataset.add_label(build_features(candles))
+    minutes = ((labelled["time"] - START).dt.total_minutes()).to_list()
+    last_label_before = OUTAGE_START - 1 - dataset.HORIZON_MINUTES
+    assert max(m for m in minutes if m < OUTAGE_START) == last_label_before
+    row = labelled.filter(pl.col("time") == START + timedelta(minutes=last_label_before)).row(0, named=True)
+    close = dict(zip(candles["time"].to_list(), candles["close"].to_list()))
+    expected = math.log(close[START + timedelta(minutes=OUTAGE_START - 1)] / row["close"])
+    assert row["future_return"] == pytest.approx(expected)
+
+
+def test_zero_volume_day_gives_no_nan_features():
+    df = build_features(make_candles(2000, volume=0.0))
+    assert df.height == 0
+
+
 def test_returns_match_known_values():
     df = features.add_return_features(make_candles(300, step=0.001))
     last = df.row(-1, named=True)
@@ -127,8 +191,26 @@ def test_label_is_one_when_price_rises_and_zero_when_it_falls():
 
 
 def test_label_columns_are_never_features():
-    assert "label" not in FEATURE_COLUMNS
-    assert "future_return" not in FEATURE_COLUMNS
+    for column in ["future_return", *dataset.LABEL_COLUMNS]:
+        assert column not in FEATURE_COLUMNS
+
+
+@pytest.mark.parametrize("hourly_move, expected", [
+    (+0.005, 1),     # +0.5%: bigger than the 0.2% fees, a long trade profits
+    (+0.001, 0),     # +0.1%: price rose, but fees eat it, no trade
+    (0.0, 0),        # flat
+    (-0.001, 0),     # -0.1%: fees eat it, no trade
+    (-0.005, -1),    # -0.5%: a short trade profits
+])
+def test_trade_label_only_signals_moves_bigger_than_fees(hourly_move, expected):
+    step = hourly_move / dataset.HORIZON_MINUTES
+    labelled = dataset.add_label(make_candles(120, step=step))
+    assert labelled["trade_label"].unique().to_list() == [expected]
+    assert labelled["label"].unique().to_list() == [1 if hourly_move > 0 else 0]
+
+
+def test_trade_label_uses_round_trip_cost():
+    assert dataset.ROUND_TRIP_COST == pytest.approx(2 * dataset.FEE_RATE)
 
 
 def test_sample_hourly_keeps_top_of_the_hour():
@@ -158,3 +240,14 @@ def test_save_dataset_writes_files_and_metadata(tmp_path):
     assert metadata["feature_columns"] == FEATURE_COLUMNS
     assert metadata["splits"]["train"]["rows"] == rows.height
     assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_save_dataset_handles_an_empty_split(tmp_path):
+    rows = dataset.add_label(build_features(make_candles(2000, seed=3)))
+    dataset.save_dataset({"train": rows, "test": rows.clear()}, tmp_path)
+    metadata = json.loads((tmp_path / "metadata.json").read_text(encoding="utf-8"))
+    assert metadata["splits"]["test"]["rows"] == 0
+    assert metadata["splits"]["test"]["up_share"] is None
+    assert metadata["round_trip_cost"] == dataset.ROUND_TRIP_COST
+    shares = metadata["splits"]["train"]["trade_label_shares"]
+    assert sum(shares.values()) == pytest.approx(1.0, abs=1e-3)  # each share is rounded to 4 decimals

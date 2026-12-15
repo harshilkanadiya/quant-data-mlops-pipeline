@@ -45,11 +45,13 @@ def load_candles(path: Path = KLINE_DIR) -> pl.DataFrame:
 
 def fill_missing_minutes(candles: pl.DataFrame) -> pl.DataFrame:
     filled = (
-        candles.upsample(time_column="time", every="1m", group_by="symbol")
+        candles.with_columns(pl.lit(False).alias("is_filled"))
+        .upsample(time_column="time", every="1m", group_by="symbol")
         .with_columns(pl.col("symbol").forward_fill())
         .with_columns(pl.col("close").forward_fill().over("symbol"))
     )
     return filled.with_columns(
+        pl.col("is_filled").fill_null(True),
         pl.col("open").fill_null(pl.col("close")),
         pl.col("high").fill_null(pl.col("close")),
         pl.col("low").fill_null(pl.col("close")),
@@ -92,6 +94,23 @@ def add_time_features(df: pl.DataFrame) -> pl.DataFrame:
         pl.col("time").dt.weekday().alias("weekday"),
     )
 
+def drop_invalid_rows(df: pl.DataFrame) -> pl.DataFrame:
+    """
+    Keep only rows whose whole look-back window (WARMUP_MINUTES, the longest
+    window any feature uses) is real Binance data. A row is dropped if:
+    - any minute in its window was invented by fill_missing_minutes (an outage),
+    - it is in the warm-up at the start of the data (window not full yet),
+    - any feature is NaN (e.g. 0/0 volume ratio) - NaN is not null in polars.
+    """
+    touches_gap = pl.col("is_filled").cast(pl.Int8).rolling_max(WARMUP_MINUTES).over("symbol")
+    float_features = [name for name in FEATURE_COLUMNS if df.schema[name].is_float()]
+    return (
+        df.filter(touches_gap == 0)
+        .with_columns(pl.col(float_features).fill_nan(None))
+        .drop_nulls(FEATURE_COLUMNS)
+        .drop("is_filled")
+    )
+
 def build_features(candles: pl.DataFrame) -> pl.DataFrame:
     df = fill_missing_minutes(candles)
     df = add_return_features(df)
@@ -99,7 +118,7 @@ def build_features(candles: pl.DataFrame) -> pl.DataFrame:
     df = add_volume_features(df)
     df = add_range_features(df)
     df = add_time_features(df)
-    return df.drop_nulls(FEATURE_COLUMNS)
+    return drop_invalid_rows(df)
 
 
 
