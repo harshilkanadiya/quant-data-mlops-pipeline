@@ -25,9 +25,8 @@ HISTORY_SYMBOLS = [symbol.upper() for symbol in SYMBOLS]
 KINDS = ["kline"]
 KLINE_INTERVAL = "1m"
 
-DAYS_BACK = 730
+START_DATE = date(2017, 8, 17)
 END_DATE = datetime.now(timezone.utc).date() - timedelta(days=1)
-START_DATE = END_DATE - timedelta(days=DAYS_BACK - 1)
 
 KLINE_COLUMNS = [
     "open_time", "open", "high", "low", "close", "volume", "close_time",
