@@ -7,6 +7,8 @@ gets a fresh, untrained model. Every model (baselines included) has the same
 scikit-learn interface: fit(X, y), predict_proba(X), predict(X).
 """
 
+import math
+
 from lightgbm import LGBMClassifier, early_stopping
 from sklearn.base import clone
 from sklearn.linear_model import LogisticRegression
@@ -14,13 +16,21 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from xgboost import XGBClassifier
 
+from src.features.dataset import HORIZON_MINUTES
+from src.ingest.collector import SYMBOLS
 from src.models.baseline import LastHourBaseline, PriorBaseline
 
 RANDOM_STATE = 42
 MAX_TREES = 2000
 STOP_ROUNDS = 100
 STOP_FRACTION = 0.1
-PURGE_ROWS = 2
+
+# Early stopping cuts the training fold into grow | purge | watch by ROW count.
+# The data has one row per coin per hour, so the purge must skip every row in
+# the label horizon: (coins) x (horizon in hours). 2 coins x 1 hour = 2 rows today;
+# adding a coin or a longer horizon updates it automatically.
+ROWS_PER_HOUR = len(SYMBOLS)
+PURGE_ROWS = ROWS_PER_HOUR * math.ceil(HORIZON_MINUTES / 60)
 
 def make_logistic_regression():
     return make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000))
@@ -28,7 +38,6 @@ def make_logistic_regression():
 
 def make_lightgbm():
     return LGBMClassifier(
-        objective="multiclass",
         n_estimators=MAX_TREES,
         learning_rate=0.03,
         max_depth=4,
@@ -45,8 +54,6 @@ def make_lightgbm():
 
 def make_xgboost():
     return XGBClassifier(
-        objective="multi:softprob",
-        eval_metric="mlogloss",
         n_estimators=MAX_TREES,
         learning_rate=0.03,
         max_depth=4,
