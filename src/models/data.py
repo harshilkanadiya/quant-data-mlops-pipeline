@@ -13,7 +13,11 @@ from src.features.dataset import FEATURES_DIR
 from src.features.features import FEATURE_COLUMNS
 
 TARGET = "trade_label"
-CLASS_NAMES = ["down", "no_trade", "up"]
+TARGET_CLASSES = {
+    "trade_label": ["down", "no_trade", "up"],   # -1, 0, 1 shifted to 0, 1, 2 by to_xy
+    "label": ["not_up", "up"],                   # 0, 1 used as they are
+}
+CLASS_NAMES = TARGET_CLASSES[TARGET]
 
 def load_development_data(features_dir=FEATURES_DIR) -> pl.DataFrame:
     return (
