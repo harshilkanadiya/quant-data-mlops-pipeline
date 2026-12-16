@@ -31,8 +31,8 @@ MLOps and quant skills in one system.
 | Data download | Done | Complete and checksum-verified |
 | Features, labels, dataset | Done | Outage-safe, fee-aware labels |
 | Models: data, splits, baselines | Done | `data.py`, `splits.py`, `baseline.py` |
-| Models: LogReg, LightGBM, XGBoost, evaluation | Done | `models.py`, `evaluate.py`; results in `data/results/` |
-| Backtest (long-only, fees) | Next | |
+| Models: LogReg, LightGBM, XGBoost, evaluation | Done | `models.py`, `evaluate.py`; 25 tests in `tests/test_models.py` |
+| Backtest (long-only, fees) | Done | `src/backtest/backtest.py`; tests next |
 | MLflow tracking and registry | Planned | |
 | FastAPI and Docker | Planned | |
 | CI (GitHub Actions) | Planned | |
@@ -41,7 +41,7 @@ MLOps and quant skills in one system.
 | Orchestration (Airflow) and dbt | To revisit | Kept from v2, not yet decided for v3 |
 | README, docs, results | Planned | |
 
-Overall: about 40% done.
+Overall: about 55% done.
 
 ## 1. Data (done)
 
@@ -157,6 +157,12 @@ The last-hour baseline shows short-term mean reversion: after a down hour, up is
 | `models.py` | LogReg, LightGBM, XGBoost, early stopping | Done |
 | `evaluate.py` | run every model on every fold | Done |
 
+**Targets:** the models work with either target. `TARGET_CLASSES` in `data.py` maps `trade_label` to 3 classes
+(down / no_trade / up) and `label` to 2 (not_up / up); switching `TARGET` is a one-word change.
+
+**Early-stopping purge:** `PURGE_ROWS` = number of coins x label horizon in hours (2 today), so a longer horizon or an
+extra coin cannot silently leak.
+
 **Run:** `python -m src.models.evaluate` (about 7 minutes). It writes `data/results/walk_forward_scores.csv` (100 rows)
 and `data/results/walk_forward_predictions.parquet` (817,360 out-of-sample probabilities for the backtest).
 
@@ -182,15 +188,47 @@ and `data/results/walk_forward_predictions.parquet` (817,360 out-of-sample proba
 
 **Configurations tried:** 5 models x 2 windows = 10. All settings were fixed in advance; no tuning on fold scores.
 
-## 4. Backtest (planned)
+## 4. Backtest (done)
 
-- Long-only Binance spot: buy only when the model's expected gain beats the fees; otherwise stay out or sell.
-- 0.2% charged on every round trip, plus optional slippage.
-- Trades happen at the candle close after the signal (the 10:00 candle closes at 10:01).
-- **Reports:** total return, Sharpe ratio, max drawdown, number of trades and win rate, compared against
-  **buy-and-hold**.
-- The strategy is only promoted if it beats the baselines and buy-and-hold **after fees**. A negative result is
-  reported honestly.
+**Rule** (`src/backtest/backtest.py`, long-only spot):
+
+- Each hour, hold the coin for the next hour if P(up) > threshold; otherwise hold cash.
+- Thresholds tested: 0.40, 0.45, 0.50, 0.55.
+- **Fees:** 0.1% on every buy and every sell, charged only when the position changes. Holding several hours in a
+  row pays one round trip.
+- **Portfolio:** half the money on BTC, half on ETH, rebalanced every hour.
+- **Benchmark:** buy-and-hold both coins over exactly the same hours.
+- **Input:** the out-of-sample predictions from `evaluate.py`, so there is no retraining and no look-ahead.
+- **Run:** `python -m src.backtest.backtest` (about 5 seconds). It writes `data/results/backtest_summary.csv`
+  (40 strategies: 2 windows x 5 models x 4 thresholds).
+
+**Results** (2022-01 to 2026-08, expanding window):
+
+| Model | Threshold | Before fees | After fees | Sharpe | Max drawdown | Trades |
+|---|---|---|---|---|---|---|
+| LightGBM | 0.40 | +145% | -99% | -3.3 | -99% | 6,043 |
+| LightGBM | 0.50 | +62% | -54% | -1.0 | -56% | 1,250 |
+| LightGBM | 0.55 | +28% | -7% | -0.1 | -17% | 311 |
+| LogReg | 0.55 | +33% | +10% | 0.25 | -11% | 188 |
+| **Buy-and-hold** | - | +17% | +17% | 0.34 | **-70%** | - |
+
+**What the results show:**
+
+- **The signal is real:** every model makes money before fees (+22% to +145%).
+- **At a 1-hour horizon it is not tradable:**
+  - 20 of 24 model strategies lose money after the 0.2% round-trip fee.
+  - The more a strategy trades, the worse it does.
+  - The 4 slightly positive strategies are all at the strictest threshold, chosen from 24 tries (likely luck),
+    and none beats buy-and-hold.
+- This matches published research on hourly crypto: signals profitable before costs fail after costs.
+
+**Parked improvements** (after the full architecture is built):
+
+- a 4-hour horizon (bigger moves per fee paid)
+- holding longer / trading less
+- cross-asset and taker-buy-volume features
+
+**Configurations tried in total:** 10 (models x windows) x 4 thresholds = 40.
 
 ## 5. MLOps (planned, unchanged from v2)
 
@@ -218,6 +256,10 @@ and `data/results/walk_forward_predictions.parquet` (817,360 out-of-sample proba
 | 16 Dec 2026 | Walk-forward validation, expanding and rolling, with a 60-minute purge; final test held out |
 | 16 Dec 2026 | Model settings fixed from research (depth 4, learning rate 0.03, subsampling 0.8, early stopping on the latest 10% of each training fold) |
 | 16 Dec 2026 | First walk-forward run: LightGBM = XGBoost > LogReg > baselines in 10/10 folds |
+| 16 Dec 2026 | Models support 2- and 3-class targets; early-stopping purge derived from coins x horizon; 25 model tests |
+| 16 Dec 2026 | Teammate's commit 8e16486 (final training, MLflow) kept in history only; `main` uses our own code |
+| 16 Dec 2026 | Backtest: profitable before fees, loses after fees at a 1-hour horizon; result reported as is |
+| 16 Dec 2026 | Build the full architecture first; profitability improvements parked until afterwards |
 
 ## Risks
 
