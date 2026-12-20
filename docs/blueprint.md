@@ -38,13 +38,13 @@ MLOps and quant skills in one system.
 | Live features for serving | Built | `src/features/live.py`; 12 tests in `tests/test_live.py`; not yet run against Binance |
 | FastAPI | Built | `src/api/`; 19 tests in `tests/test_api.py` |
 | Docker | Built | `Dockerfile`, `requirements-serve.txt`, smoke test `src/api/smoke_test.py`; 6 tests in `tests/test_serving.py` |
-| CI (GitHub Actions) | Planned | |
-| Cloud deploy | Planned | |
+| CI (GitHub Actions) | Built | `.github/workflows/ci.yml`: tests, then Docker build + demo model + smoke test; not yet run on GitHub |
+| Cloud deploy | Skipped for now | The image is deploy-ready (`$PORT`, health check); may be added later on a free tier |
 | Drift monitoring (+ optional shadow mode) | Planned | |
 | Orchestration (Airflow) and dbt | To revisit | Kept from v2, not yet decided for v3 |
 | README, docs, results | Planned | |
 
-Overall: about 75% done.
+Overall: about 80% done.
 
 ## 1. Data (done)
 
@@ -326,10 +326,31 @@ python -m src.api.smoke_test --url http://localhost:8000 --retries 15
   model version, and a bad row gets 422. Exit code 0 or 1, for CI and for
   `python -m src.models.tracking promote <version> --smoke-test-passed`.
 
-## 9. MLOps (planned, unchanged from v2)
+## 9. CI (built, not yet run on GitHub)
 
-- **CI:** GitHub Actions running pytest and an API smoke test on every push.
-- **Cloud deploy:** one service, with its cost logged in `docs/cost_log.md`.
+`.github/workflows/ci.yml`, on every push and pull request:
+
+1. **Tests:** Python 3.13, `pip install -r requirements.txt`, the whole pytest suite.
+2. **Docker** (after the tests pass):
+   - build the image
+   - make a demo model (`python -m src.api.demo_model`) with the image's pinned `requirements-serve.txt`
+   - run the container with the demo model mounted
+   - `python -m src.api.smoke_test` and wait for Docker's health check to report `healthy`
+   - print the container logs
+
+The demo model is trained on made-up data, because CI has no Binance data. Its metadata and `/health` say
+`"demo": true`, and it cannot be promoted, because it was never scored on the final test.
+
+A green run is what `promote <version> --smoke-test-passed` stands for.
+
+## 10. Cloud deploy (skipped for now)
+
+Skipped on 20 Dec 2026 to keep the scope small. The image already reads `$PORT` and has a health check, so it can
+be deployed later on a free tier (for example Cloud Run or Render) without code changes. Shadow mode can run as a
+scheduled GitHub Actions job in place of an always-on service.
+
+## 11. Monitoring (planned)
+
 - **Monitoring:**
   - PSI and KS drift checks on live features vs the training window.
   - Optional shadow mode: the collector feeds live candles, predictions are logged and later compared with
@@ -358,6 +379,8 @@ python -m src.api.smoke_test --url http://localhost:8000 --retries 15
 | 20 Dec 2026 | Live features from Binance REST klines, through the same code path as training; refuse rather than serve unclean rows |
 | 20 Dec 2026 | API: `POST /predict` for given features, `GET /predict/latest` for live; model from a folder or the MLflow registry |
 | 20 Dec 2026 | Docker: model mounted, not baked in; pinned serving requirements without MLflow or XGBoost |
+| 20 Dec 2026 | CI: tests, then Docker build and smoke test with a demo model |
+| 20 Dec 2026 | Cloud deploy skipped for now; may be added later |
 
 ## Risks
 

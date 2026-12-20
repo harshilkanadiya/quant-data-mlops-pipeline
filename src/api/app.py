@@ -90,6 +90,7 @@ class Health(BaseModel):
     model_source: str
     trained_until: str | None
     beats_baselines: bool | None
+    demo: bool = Field(False, description="True for the made-up-data model from src.api.demo_model")
     newest_feature_time: datetime | None
     started_at: datetime
 
@@ -169,6 +170,7 @@ def create_app(
             model_source=state.model.source,
             trained_until=metadata.get("trained_on", {}).get("last_time"),
             beats_baselines=final_test.get("beats_baselines"),
+            demo=bool(metadata.get("demo", False)),
             newest_feature_time=state.newest_feature_time,
             started_at=state.started_at,
         )

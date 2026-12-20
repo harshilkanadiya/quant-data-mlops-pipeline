@@ -74,3 +74,13 @@ def test_serve_requirements_are_pinned_and_cover_the_api():
     for package in ("fastapi", "uvicorn", "scikit-learn", "lightgbm", "polars", "httpx", "joblib"):
         assert package in pins, f"{package} is missing from requirements-serve.txt"
     assert "xgboost" not in pins and "mlflow" not in pins and "pytest" not in pins
+
+
+def test_the_demo_model_is_served_and_labelled_as_a_demo(tmp_path):
+    from src.api import demo_model
+
+    version_dir = demo_model.make_demo_model(tmp_path)
+    with serve(version_dir) as client:
+        health = smoke_test.run_smoke_test(client)
+    assert health["demo"] is True
+    assert health["model_version"] == demo_model.DEMO_VERSION

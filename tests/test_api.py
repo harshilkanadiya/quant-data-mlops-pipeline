@@ -86,6 +86,7 @@ def test_health_reports_the_served_model(saved_model):
     assert body["trained_until"] == metadata["trained_on"]["last_time"]
     assert body["beats_baselines"] is None          # this model was never scored on the final test
     assert body["newest_feature_time"] is None      # no live prediction yet
+    assert body["demo"] is False
 
 
 # ---------- POST /predict ----------
