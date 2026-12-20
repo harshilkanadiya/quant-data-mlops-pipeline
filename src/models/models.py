@@ -14,8 +14,6 @@ from sklearn.base import clone
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
-from xgboost import XGBClassifier
-
 from src.features.dataset import HORIZON_MINUTES
 from src.ingest.collector import SYMBOLS
 from src.models.baseline import LastHourBaseline, PriorBaseline
@@ -53,6 +51,9 @@ def make_lightgbm():
 
 
 def make_xgboost():
+    # imported here so the API image can load a LightGBM or LogReg model without XGBoost installed
+    from xgboost import XGBClassifier
+
     return XGBClassifier(
         n_estimators=MAX_TREES,
         learning_rate=0.03,

@@ -37,14 +37,14 @@ MLOps and quant skills in one system.
 | MLflow tracking and registry | Built | `src/models/tracking.py`; 18 tests in `tests/test_train.py` |
 | Live features for serving | Built | `src/features/live.py`; 12 tests in `tests/test_live.py`; not yet run against Binance |
 | FastAPI | Built | `src/api/`; 19 tests in `tests/test_api.py` |
-| Docker | Planned | |
+| Docker | Built | `Dockerfile`, `requirements-serve.txt`, smoke test `src/api/smoke_test.py`; 6 tests in `tests/test_serving.py` |
 | CI (GitHub Actions) | Planned | |
 | Cloud deploy | Planned | |
 | Drift monitoring (+ optional shadow mode) | Planned | |
 | Orchestration (Airflow) and dbt | To revisit | Kept from v2, not yet decided for v3 |
 | README, docs, results | Planned | |
 
-Overall: about 70% done.
+Overall: about 75% done.
 
 ## 1. Data (done)
 
@@ -307,9 +307,27 @@ predict on the hour, or accept that off-hour rows were never seen in training.
   - `MODEL_SOURCE=registry`: `MODEL_ALIAS` (default `production`) from `MLFLOW_TRACKING_URI`
 - A model trained on different features or classes is refused at start-up, so a stale model is never served.
 
-## 8. MLOps (planned, unchanged from v2)
+## 8. Docker (built)
 
-- **Docker** image.
+```
+docker build -t market-pipeline-api .
+docker run -p 8000:8000 -v "$(pwd)/data/models:/app/data/models:ro" market-pipeline-api
+python -m src.api.smoke_test --url http://localhost:8000 --retries 15
+```
+
+- **Image:** `python:3.13-slim` plus `libgomp1` (needed by LightGBM), about 820 MB. Runs as a non-root user,
+  has a Docker `HEALTHCHECK` on `/health`, and listens on `$PORT` (default 8000) for cloud platforms.
+- **Packages:** `requirements-serve.txt`, pinned. A saved model must be loaded with the scikit-learn and LightGBM
+  versions it was trained with, so train with these versions too. pytest, MLflow and XGBoost are left out
+  (XGBoost is now imported only when an XGBoost model is built).
+- **Model:** not baked in. Mount `data/models` and the newest version is served, or set `MODEL_DIR`. With no model,
+  the container stops at start-up with a clear message.
+- **Smoke test** (`src/api/smoke_test.py`): `/health` is ok, `/predict` returns valid probabilities with the same
+  model version, and a bad row gets 422. Exit code 0 or 1, for CI and for
+  `python -m src.models.tracking promote <version> --smoke-test-passed`.
+
+## 9. MLOps (planned, unchanged from v2)
+
 - **CI:** GitHub Actions running pytest and an API smoke test on every push.
 - **Cloud deploy:** one service, with its cost logged in `docs/cost_log.md`.
 - **Monitoring:**
@@ -339,6 +357,7 @@ predict on the hour, or accept that off-hour rows were never seen in training.
 | 20 Dec 2026 | Production promotion requires a passing smoke test and beating both baselines on the final test |
 | 20 Dec 2026 | Live features from Binance REST klines, through the same code path as training; refuse rather than serve unclean rows |
 | 20 Dec 2026 | API: `POST /predict` for given features, `GET /predict/latest` for live; model from a folder or the MLflow registry |
+| 20 Dec 2026 | Docker: model mounted, not baked in; pinned serving requirements without MLflow or XGBoost |
 
 ## Risks
 

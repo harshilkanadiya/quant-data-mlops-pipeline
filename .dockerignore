@@ -1,0 +1,12 @@
+# Only requirements-serve.txt and src/ go into the image; the model is mounted at run time.
+.git
+.venv
+**/__pycache__
+data
+mlflow.db
+mlartifacts
+mlruns
+tests
+docs
+*.pdf
+*.bundle

@@ -1,0 +1,14 @@
+# What the API image installs (Dockerfile). Pinned, because a saved model must be
+# loaded with the same scikit-learn and LightGBM versions it was trained with:
+# train with these versions (pip install -r requirements-serve.txt) before serving.
+# Not included: pytest, mlflow (MODEL_SOURCE=registry needs it), xgboost (only to serve an XGBoost model).
+fastapi==0.168.3
+uvicorn==0.54.0
+httpx==0.29.0
+pydantic==2.13.5
+polars==2.2.0
+numpy==2.5.3
+scikit-learn==1.10.0
+lightgbm==4.7.0
+joblib==1.6.0
+websockets==17.4
