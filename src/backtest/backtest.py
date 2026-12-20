@@ -1,7 +1,7 @@
 """
 for this file we are writing the backtest logic where we will add positions
 ,add returns, portfolio return, add fees, summarize and run our models
-ule (long-only Binance spot): at the start of each hour, hold the coin for
+Rule (long-only Binance spot): at the start of each hour, hold the coin for
 that hour if P(up) > threshold, otherwise stay in cash.
 """
 

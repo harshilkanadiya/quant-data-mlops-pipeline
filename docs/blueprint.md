@@ -42,9 +42,9 @@ MLOps and quant skills in one system.
 | Cloud deploy | Skipped for now | The image is deploy-ready (`$PORT`, health check); may be added later on a free tier |
 | Drift monitoring and shadow mode | Built | `src/monitoring/`, `.github/workflows/shadow.yml`; 19 tests in `tests/test_monitoring.py`; needs the real model and a first run |
 | Orchestration (Airflow) and dbt | To revisit | Kept from v2, not yet decided for v3 |
-| README, docs, results | Planned | |
+| README, docs, results | Done | `README.md`: overview, results, architecture, how to run every stage |
 
-Overall: about 90% done.
+Overall: about 95% done. Left: run the final steps on the real data, the first CI and shadow runs on GitHub, and the Airflow / dbt decision.
 
 ## 1. Data (done)
 
