@@ -1,6 +1,6 @@
 # market-pipeline-mlops: project blueprint v3
 
-_Living document, last updated 16 Dec 2026. Replaces the v2 PDF (`market-pipeline-mlops_Blueprint_v2.pdf`, kept for reference). Update this file as decisions change._
+_Living document, last updated 20 Dec 2026. Replaces the v2 PDF (`market-pipeline-mlops_Blueprint_v2.pdf`, kept for reference). Update this file as decisions change._
 
 ## Summary
 
@@ -32,8 +32,9 @@ MLOps and quant skills in one system.
 | Features, labels, dataset | Done | Outage-safe, fee-aware labels |
 | Models: data, splits, baselines | Done | `data.py`, `splits.py`, `baseline.py` |
 | Models: LogReg, LightGBM, XGBoost, evaluation | Done | `models.py`, `evaluate.py`; 25 tests in `tests/test_models.py` |
-| Backtest (long-only, fees) | Done | `src/backtest/backtest.py`; tests next |
-| MLflow tracking and registry | Planned | |
+| Backtest (long-only, fees) | Done | `src/backtest/backtest.py`; tests in `tests/test_backtest.py` |
+| Final model and test scoring | Built | `src/models/train.py`; not yet run on the real data |
+| MLflow tracking and registry | Built | `src/models/tracking.py`; 18 tests in `tests/test_train.py` |
 | FastAPI and Docker | Planned | |
 | CI (GitHub Actions) | Planned | |
 | Cloud deploy | Planned | |
@@ -41,7 +42,7 @@ MLOps and quant skills in one system.
 | Orchestration (Airflow) and dbt | To revisit | Kept from v2, not yet decided for v3 |
 | README, docs, results | Planned | |
 
-Overall: about 55% done.
+Overall: about 60% done.
 
 ## 1. Data (done)
 
@@ -230,9 +231,41 @@ and `data/results/walk_forward_predictions.parquet` (817,360 out-of-sample proba
 
 **Configurations tried in total:** 10 (models x windows) x 4 thresholds = 40.
 
-## 5. MLOps (planned, unchanged from v2)
+## 5. Final model and MLflow (built, not yet run on the real data)
 
-- **MLflow:** parameters, data window, fold scores and artifacts for every run; a model registry with stages.
+**Model:** LightGBM. It tied XGBoost on walk-forward log loss and is the simpler and faster of the two.
+
+**Training** (`src/models/train.py`):
+
+- Trains once on all development data (train + val).
+- Saves `data/models/<version>/model.joblib` and `metadata.json`. The metadata holds the version, features,
+  class names, training dates, tree count, settings and the walk-forward scores.
+- `--score-test` scores the final test period **once**:
+  - log loss, Brier, accuracy and move / direction AUC, for the model and both baselines
+  - the long-only backtest after and before fees at every threshold, against buy-and-hold
+  - test predictions saved to `data/models/final_test_predictions.parquet`
+- A marker file (`data/models/final_test_scored.json`) refuses a second scoring. The check runs before training.
+  `--force-test` overrides it, and the test is no longer clean after that.
+
+**MLflow** (`src/models/tracking.py`, local SQLite store `mlflow.db`):
+
+- `log-comparison`: one run per model and window, with every fold's scores.
+- The final run logs parameters, walk-forward and test metrics, the metadata file and the model.
+- The model is registered as `trade-signal` and labelled `staging`.
+- `promote` gives it the `production` alias only if the CI smoke test passed **and** it beat both baselines on
+  the final test. The API will serve the `production` model.
+
+**Run:**
+
+```
+python -m src.models.tracking log-comparison
+python -m src.models.train --score-test
+python -m src.models.tracking promote <version> --smoke-test-passed
+mlflow ui --backend-store-uri sqlite:///mlflow.db
+```
+
+## 6. MLOps (planned, unchanged from v2)
+
 - **FastAPI:** `/predict` (with the model version) and `/health` (loaded version, timestamp of the newest feature row).
 - **Docker** image.
 - **CI:** GitHub Actions running pytest and an API smoke test on every push.
@@ -260,6 +293,8 @@ and `data/results/walk_forward_predictions.parquet` (817,360 out-of-sample proba
 | 16 Dec 2026 | Teammate's commit 8e16486 (final training, MLflow) kept in history only; `main` uses our own code |
 | 16 Dec 2026 | Backtest: profitable before fees, loses after fees at a 1-hour horizon; result reported as is |
 | 16 Dec 2026 | Build the full architecture first; profitability improvements parked until afterwards |
+| 20 Dec 2026 | Final model: LightGBM. Teammate's `train.py` / `tracking.py` from 8e16486 brought onto `main`; the final test also reports the backtest after fees |
+| 20 Dec 2026 | Production promotion requires a passing smoke test and beating both baselines on the final test |
 
 ## Risks
 

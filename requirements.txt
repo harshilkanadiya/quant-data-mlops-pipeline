@@ -8,3 +8,5 @@ numpy
 scikit-learn
 lightgbm
 xgboost
+joblib
+mlflow>=3
