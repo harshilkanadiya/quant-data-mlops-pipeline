@@ -36,14 +36,15 @@ MLOps and quant skills in one system.
 | Final model and test scoring | Built | `src/models/train.py`; not yet run on the real data |
 | MLflow tracking and registry | Built | `src/models/tracking.py`; 18 tests in `tests/test_train.py` |
 | Live features for serving | Built | `src/features/live.py`; 12 tests in `tests/test_live.py`; not yet run against Binance |
-| FastAPI and Docker | Planned | |
+| FastAPI | Built | `src/api/`; 19 tests in `tests/test_api.py` |
+| Docker | Planned | |
 | CI (GitHub Actions) | Planned | |
 | Cloud deploy | Planned | |
 | Drift monitoring (+ optional shadow mode) | Planned | |
 | Orchestration (Airflow) and dbt | To revisit | Kept from v2, not yet decided for v3 |
 | README, docs, results | Planned | |
 
-Overall: about 63% done.
+Overall: about 70% done.
 
 ## 1. Data (done)
 
@@ -284,9 +285,30 @@ mlflow ui --backend-store-uri sqlite:///mlflow.db
 **Note:** training rows are sampled on the hour (minute 0), but live rows exist every minute. The API should
 predict on the hour, or accept that off-hour rows were never seen in training.
 
-## 7. MLOps (planned, unchanged from v2)
+## 7. Prediction API (built)
 
-- **FastAPI:** `/predict` (with the model version) and `/health` (loaded version, timestamp of the newest feature row).
+`src/api/app.py` (FastAPI). Start it with `uvicorn src.api.app:app --port 8000`.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /health` | Model name, version, registry version, where it was loaded from, training end date, whether it beat the baselines on the final test, newest live feature time |
+| `POST /predict` | Probabilities for feature rows sent in the request (up to 1,000). Needs no network, so CI can smoke-test it |
+| `GET /predict/latest` | Fetches the newest Binance candles (`src/features/live.py`) and predicts for BTC and ETH |
+| `GET /docs` | Interactive documentation |
+
+- Every prediction carries the model name and version.
+- `signal` is `long` if P(up) > `SIGNAL_THRESHOLD` (default 0.50), else `cash`. It is for research and shadow mode:
+  the backtest found no threshold that beats buy-and-hold after fees.
+- Live rows carry `on_the_hour`, because the model was trained only on rows at minute 0.
+- **Errors:** bad or non-finite feature values give 422 (naming the field), unclean or stale live features 503,
+  Binance unreachable 502.
+- **Which model** (`src/api/loader.py`, environment variables):
+  - `MODEL_SOURCE=dir` (default): `MODEL_DIR`, or the newest folder under `data/models`
+  - `MODEL_SOURCE=registry`: `MODEL_ALIAS` (default `production`) from `MLFLOW_TRACKING_URI`
+- A model trained on different features or classes is refused at start-up, so a stale model is never served.
+
+## 8. MLOps (planned, unchanged from v2)
+
 - **Docker** image.
 - **CI:** GitHub Actions running pytest and an API smoke test on every push.
 - **Cloud deploy:** one service, with its cost logged in `docs/cost_log.md`.
@@ -316,6 +338,7 @@ predict on the hour, or accept that off-hour rows were never seen in training.
 | 20 Dec 2026 | Final model: LightGBM. Teammate's `train.py` / `tracking.py` from 8e16486 brought onto `main`; the final test also reports the backtest after fees |
 | 20 Dec 2026 | Production promotion requires a passing smoke test and beating both baselines on the final test |
 | 20 Dec 2026 | Live features from Binance REST klines, through the same code path as training; refuse rather than serve unclean rows |
+| 20 Dec 2026 | API: `POST /predict` for given features, `GET /predict/latest` for live; model from a folder or the MLflow registry |
 
 ## Risks
 

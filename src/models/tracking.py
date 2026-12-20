@@ -19,6 +19,7 @@ Based on Yuva444's commit 8e16486.
 """
 
 import argparse
+import json
 import logging
 from pathlib import Path
 
@@ -190,6 +191,22 @@ def alias_version(alias: str, tracking_uri: str = TRACKING_URI) -> str:
     """Which registered version currently has this alias."""
     client = MlflowClient(tracking_uri)
     return str(client.get_model_version_by_alias(REGISTERED_MODEL, alias).version)
+
+
+def load_registered_with_metadata(alias: str = PRODUCTION, tracking_uri: str = TRACKING_URI):
+    """The model that has this alias, its metadata.json and its registered version number.
+
+    Used by the API: the metadata says which features and classes the model expects.
+    """
+    client = MlflowClient(tracking_uri)
+    model_version = client.get_model_version_by_alias(REGISTERED_MODEL, alias)
+    mlflow.set_tracking_uri(tracking_uri)
+    model = mlflow.sklearn.load_model(f"models:/{REGISTERED_MODEL}/{model_version.version}")
+    path = mlflow.artifacts.download_artifacts(
+        run_id=model_version.run_id, artifact_path=METADATA_FILE, tracking_uri=tracking_uri
+    )
+    metadata = json.loads(Path(path).read_text(encoding="utf-8"))
+    return model, metadata, str(model_version.version)
 
 
 def load_registered_model(alias: str = PRODUCTION, tracking_uri: str = TRACKING_URI):
