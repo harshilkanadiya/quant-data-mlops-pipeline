@@ -26,8 +26,17 @@ FEATURE_COLUMNS = (
 )
 
 def load_candles(path: Path = KLINE_DIR) -> pl.DataFrame:
+    return to_candles(pl.read_parquet(str(path / "**" / "*.parquet")))
+
+
+def to_candles(kline_rows: pl.DataFrame) -> pl.DataFrame:
+    """Stored kline rows (collector / backfill columns) to one clean candle per symbol and minute.
+
+    Used for both the training data (load_candles) and live serving (src/features/live.py),
+    so the two can never be prepared differently.
+    """
     return (
-        pl.read_parquet(str(path / "**" / "*.parquet"))
+        kline_rows
         .filter(pl.col("bar_is_closed"))
         .sort("symbol", "bar_start_ms")
         .unique(subset=["symbol", "bar_start_ms"], keep="first", maintain_order=True)

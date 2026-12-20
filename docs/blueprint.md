@@ -35,6 +35,7 @@ MLOps and quant skills in one system.
 | Backtest (long-only, fees) | Done | `src/backtest/backtest.py`; tests in `tests/test_backtest.py` |
 | Final model and test scoring | Built | `src/models/train.py`; not yet run on the real data |
 | MLflow tracking and registry | Built | `src/models/tracking.py`; 18 tests in `tests/test_train.py` |
+| Live features for serving | Built | `src/features/live.py`; 12 tests in `tests/test_live.py`; not yet run against Binance |
 | FastAPI and Docker | Planned | |
 | CI (GitHub Actions) | Planned | |
 | Cloud deploy | Planned | |
@@ -42,7 +43,7 @@ MLOps and quant skills in one system.
 | Orchestration (Airflow) and dbt | To revisit | Kept from v2, not yet decided for v3 |
 | README, docs, results | Planned | |
 
-Overall: about 60% done.
+Overall: about 63% done.
 
 ## 1. Data (done)
 
@@ -264,7 +265,26 @@ python -m src.models.tracking promote <version> --smoke-test-passed
 mlflow ui --backend-store-uri sqlite:///mlflow.db
 ```
 
-## 6. MLOps (planned, unchanged from v2)
+## 6. Live features (built, not yet run against Binance)
+
+`src/features/live.py` builds the newest feature row for each coin, for the API.
+
+- **Source:** Binance REST `GET /api/v3/klines` on `data-api.binance.vision` (public, market data only).
+  The last 1,500 one-minute candles per coin, fetched in pages of 1,000.
+- **Same code as training:** the REST candles have the same 12 columns as the daily history files, so they go through
+  `format_klines` and `split_valid` (backfill), `to_candles` (shared with `load_candles`) and `build_features`.
+  A test checks that a live row equals the training row for the same minute.
+- **Refuses bad inputs** (raises `FeaturesUnavailable`, so the API answers "no prediction"):
+  - an outage or a candle that fails the range check anywhere in the 24-hour look-back
+  - too little history, or a coin with no candles
+  - a newest candle more than 5 minutes old
+- The candle that is still forming is dropped, as in training.
+- **Run:** `python -m src.features.live`
+
+**Note:** training rows are sampled on the hour (minute 0), but live rows exist every minute. The API should
+predict on the hour, or accept that off-hour rows were never seen in training.
+
+## 7. MLOps (planned, unchanged from v2)
 
 - **FastAPI:** `/predict` (with the model version) and `/health` (loaded version, timestamp of the newest feature row).
 - **Docker** image.
@@ -295,6 +315,7 @@ mlflow ui --backend-store-uri sqlite:///mlflow.db
 | 16 Dec 2026 | Build the full architecture first; profitability improvements parked until afterwards |
 | 20 Dec 2026 | Final model: LightGBM. Teammate's `train.py` / `tracking.py` from 8e16486 brought onto `main`; the final test also reports the backtest after fees |
 | 20 Dec 2026 | Production promotion requires a passing smoke test and beating both baselines on the final test |
+| 20 Dec 2026 | Live features from Binance REST klines, through the same code path as training; refuse rather than serve unclean rows |
 
 ## Risks
 
