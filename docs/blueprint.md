@@ -41,10 +41,10 @@ MLOps and quant skills in one system.
 | CI (GitHub Actions) | Built | `.github/workflows/ci.yml`: tests, then Docker build + demo model + smoke test; not yet run on GitHub |
 | Cloud deploy | Skipped for now | The image is deploy-ready (`$PORT`, health check); may be added later on a free tier |
 | Drift monitoring and shadow mode | Built | `src/monitoring/`, `.github/workflows/shadow.yml`; 19 tests in `tests/test_monitoring.py`; needs the real model and a first run |
-| Orchestration (Airflow) and dbt | To revisit | Kept from v2, not yet decided for v3 |
+| Orchestration (Airflow) and dbt | Dropped | A few batch commands; GitHub Actions already schedules the hourly job |
 | README, docs, results | Done | `README.md`: overview, results, architecture, how to run every stage |
 
-Overall: about 95% done. Left: run the final steps on the real data, the first CI and shadow runs on GitHub, and the Airflow / dbt decision.
+Overall: all stages built. Left: run the final steps on the real data, and the first CI and shadow runs on GitHub.
 
 ## 1. Data (done)
 
@@ -411,6 +411,7 @@ The model must be trained with the pinned `requirements-serve.txt` versions. The
 | 20 Dec 2026 | CI: tests, then Docker build and smoke test with a demo model |
 | 20 Dec 2026 | Cloud deploy skipped for now; may be added later |
 | 20 Dec 2026 | Shadow mode runs hourly in GitHub Actions; model and logs on a separate `shadow-log` branch; drift reference = last 12 months |
+| 20 Dec 2026 | Airflow and dbt dropped: the pipeline is a few batch commands and GitHub Actions already schedules the hourly job |
 
 ## Risks
 
