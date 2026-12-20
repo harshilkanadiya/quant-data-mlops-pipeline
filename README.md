@@ -74,6 +74,9 @@ flowchart LR
 
 ## Quick start
 
+Every command from a fresh computer to live predictions, with a quick demo and fixes for common problems:
+**[`RUNNING.md`](RUNNING.md)**.
+
 Python 3.13.
 
 ```bash
