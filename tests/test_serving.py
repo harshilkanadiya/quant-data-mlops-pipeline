@@ -71,7 +71,7 @@ def test_serve_requirements_are_pinned_and_cover_the_api():
     lines = [line.strip() for line in (PROJECT_ROOT / "requirements-serve.txt").read_text().splitlines()]
     pins = dict(line.split("==") for line in lines if line and not line.startswith("#"))
     assert all(version for version in pins.values()), "every serving package must be pinned"
-    for package in ("fastapi", "uvicorn", "scikit-learn", "lightgbm", "polars", "httpx", "joblib"):
+    for package in ("fastapi", "uvicorn", "scikit-learn", "scipy", "lightgbm", "polars", "httpx", "joblib"):
         assert package in pins, f"{package} is missing from requirements-serve.txt"
     assert "xgboost" not in pins and "mlflow" not in pins and "pytest" not in pins
 

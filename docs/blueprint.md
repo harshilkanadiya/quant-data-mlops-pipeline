@@ -40,11 +40,11 @@ MLOps and quant skills in one system.
 | Docker | Built | `Dockerfile`, `requirements-serve.txt`, smoke test `src/api/smoke_test.py`; 6 tests in `tests/test_serving.py` |
 | CI (GitHub Actions) | Built | `.github/workflows/ci.yml`: tests, then Docker build + demo model + smoke test; not yet run on GitHub |
 | Cloud deploy | Skipped for now | The image is deploy-ready (`$PORT`, health check); may be added later on a free tier |
-| Drift monitoring (+ optional shadow mode) | Planned | |
+| Drift monitoring and shadow mode | Built | `src/monitoring/`, `.github/workflows/shadow.yml`; 19 tests in `tests/test_monitoring.py`; needs the real model and a first run |
 | Orchestration (Airflow) and dbt | To revisit | Kept from v2, not yet decided for v3 |
 | README, docs, results | Planned | |
 
-Overall: about 80% done.
+Overall: about 90% done.
 
 ## 1. Data (done)
 
@@ -349,12 +349,41 @@ Skipped on 20 Dec 2026 to keep the scope small. The image already reads `$PORT` 
 be deployed later on a free tier (for example Cloud Run or Render) without code changes. Shadow mode can run as a
 scheduled GitHub Actions job in place of an always-on service.
 
-## 11. Monitoring (planned)
+## 11. Monitoring and shadow mode (built, not yet run against Binance)
 
-- **Monitoring:**
-  - PSI and KS drift checks on live features vs the training window.
-  - Optional shadow mode: the collector feeds live candles, predictions are logged and later compared with
-    what actually happened.
+**Drift checks** (`src/monitoring/drift.py`):
+
+- PSI and KS for each feature: recent rows vs a reference profile built from the **last 12 months** of development
+  data. The whole history would always look like drift, because markets have calmed since 2017 to 2021.
+- PSI < 0.10 ok, 0.10 to 0.25 watch, > 0.25 drift. Fewer than 50 recent rows gives `too_few_rows`.
+- The profile is a small JSON file (decile edges, bin shares and a 5,000-value sample per feature).
+
+**Shadow mode** (`src/monitoring/shadow.py`), once an hour, nothing traded:
+
+1. **Predict** for the candle at HH:00 (like every training row), from live Binance data, and append to
+   `predictions.csv`. A rerun in the same hour adds nothing. An outage, a missing HH:00 candle or a run more
+   than 45 minutes late skips the hour.
+2. **Resolve** earlier predictions once the real candle 60 minutes later exists (the training label rule).
+3. **Report** to `report.md`: log loss, Brier and accuracy on resolved hours next to the final-test scores, the
+   long-only backtest after fees vs buy-and-hold, and the drift table for the last 30 days.
+
+**Where it runs:** `.github/workflows/shadow.yml`, every hour at minute 3. The model, profile, log and report live
+on a separate `shadow-log` branch, and each run commits to it. If Binance refuses GitHub's servers, the run fails
+(GitHub emails you); the same command then runs on a laptop.
+
+**One-time set-up** (after training the real model, from the repository folder):
+
+```
+git worktree add --orphan -b shadow-log ../shadow-data
+python -m src.monitoring.shadow init --model-dir data/models/<version> --out ../shadow-data
+cd ../shadow-data && git add -A && git commit -m "Start shadow mode" && git push -u origin shadow-log
+```
+
+Then enable the "Shadow mode" workflow in the GitHub Actions tab and click "Run workflow" once to test it.
+The model must be trained with the pinned `requirements-serve.txt` versions. The demo model is refused.
+
+**Laptop fallback:** run `python -m src.monitoring.shadow run --dir ../shadow-data` a few minutes after every hour
+(cron on Mac / Linux, Task Scheduler on Windows), then commit and push `../shadow-data`.
 
 ## Decision log
 
@@ -381,6 +410,7 @@ scheduled GitHub Actions job in place of an always-on service.
 | 20 Dec 2026 | Docker: model mounted, not baked in; pinned serving requirements without MLflow or XGBoost |
 | 20 Dec 2026 | CI: tests, then Docker build and smoke test with a demo model |
 | 20 Dec 2026 | Cloud deploy skipped for now; may be added later |
+| 20 Dec 2026 | Shadow mode runs hourly in GitHub Actions; model and logs on a separate `shadow-log` branch; drift reference = last 12 months |
 
 ## Risks
 

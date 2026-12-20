@@ -9,6 +9,7 @@ pydantic==2.13.5
 polars==2.2.0
 numpy==2.5.3
 scikit-learn==1.10.0
+scipy==1.18.1
 lightgbm==4.7.0
 joblib==1.6.0
 websockets==17.4

@@ -24,6 +24,8 @@ FEATURE_COLUMNS = (
     + [f"volatility_{w}m" for w in VOLATILITY_WINDOWS]
     + ["volume_ratio", "trades_ratio", "range_position", "hour", "weekday"]
 )
+# whole-number features and their possible values (polars weekday: Monday = 1 ... Sunday = 7)
+INTEGER_FEATURE_RANGES = {"hour": (0, 23), "weekday": (1, 7)}
 
 def load_candles(path: Path = KLINE_DIR) -> pl.DataFrame:
     return to_candles(pl.read_parquet(str(path / "**" / "*.parquet")))

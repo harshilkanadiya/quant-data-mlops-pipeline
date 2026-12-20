@@ -34,19 +34,18 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, create_model
 
 from src.api.loader import LoadedModel, load_from_env
-from src.features.features import FEATURE_COLUMNS
+from src.features.features import FEATURE_COLUMNS, INTEGER_FEATURE_RANGES
 from src.features.live import FeaturesUnavailable, get_live_features
 
 log = logging.getLogger("api")
 
 DEFAULT_THRESHOLD = 0.5
 MAX_ROWS = 1000
-INTEGER_FEATURES = {"hour": (0, 23), "weekday": (1, 7)}   # polars weekday: Monday = 1 ... Sunday = 7
 
 
 def _feature_field(name: str):
-    if name in INTEGER_FEATURES:
-        low, high = INTEGER_FEATURES[name]
+    if name in INTEGER_FEATURE_RANGES:
+        low, high = INTEGER_FEATURE_RANGES[name]
         return Annotated[int, Field(ge=low, le=high)], ...
     return Annotated[float, Field(allow_inf_nan=False)], ...
 
