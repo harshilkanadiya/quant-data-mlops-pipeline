@@ -92,8 +92,10 @@ python -m src.models.evaluate                  # walk-forward comparison (about 
 python -m src.backtest.backtest                # profit after fees for every model and threshold
 python -m src.models.tracking log-comparison   # record the comparison in MLflow
 python -m src.models.train --score-test        # final model; scores the held-out test period ONCE
-mlflow ui --backend-store-uri sqlite:///mlflow.db
+mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5001   # then open http://localhost:5001
 ```
+
+MLflow uses port 5001 because macOS keeps port 5000 for AirPlay Receiver.
 
 `--score-test` can be used only once: a marker file refuses a second look at the test period, so it cannot turn
 into a tuning set.

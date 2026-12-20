@@ -263,7 +263,7 @@ and `data/results/walk_forward_predictions.parquet` (817,360 out-of-sample proba
 python -m src.models.tracking log-comparison
 python -m src.models.train --score-test
 python -m src.models.tracking promote <version> --smoke-test-passed
-mlflow ui --backend-store-uri sqlite:///mlflow.db
+mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5001   # then open http://localhost:5001
 ```
 
 ## 6. Live features (built, not yet run against Binance)

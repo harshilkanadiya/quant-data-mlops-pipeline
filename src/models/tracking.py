@@ -13,7 +13,8 @@ smoke test it can get `production`. The API will load whichever model has the
 Run it with:
     python -m src.models.tracking log-comparison
     python -m src.models.tracking promote 3 --smoke-test-passed
-    mlflow ui --backend-store-uri sqlite:///mlflow.db     # browse the runs
+    mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5001   # browse the runs at http://localhost:5001
+                                    # (not 5000: macOS AirPlay Receiver uses that port)
 
 Based on Yuva444's commit 8e16486.
 """
