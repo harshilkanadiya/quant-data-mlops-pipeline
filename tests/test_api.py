@@ -231,3 +231,10 @@ def test_the_registry_model_is_served_with_its_registered_version(saved_model, d
     assert [r["p_up"] for r in body["predictions"]] == pytest.approx(
         train.predict_proba(model, payload_X(payload))[:, CLASS_NAMES.index("up")].tolist()
     )
+
+
+def test_the_bare_address_opens_the_documentation(saved_model):
+    with make_client(saved_model) as client:
+        response = client.get("/", follow_redirects=False)
+        assert response.status_code == 307 and response.headers["location"] == "/docs"
+        assert client.get("/").status_code == 200   # following the redirect lands on /docs

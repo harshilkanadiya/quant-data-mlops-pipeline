@@ -30,7 +30,7 @@ import numpy as np
 import polars as pl
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field, create_model
 
 from src.api.loader import LoadedModel, load_from_env
@@ -155,6 +155,11 @@ def create_app(
         # Infinity or NaN (not valid JSON); say where and why, without the value
         errors = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
         return JSONResponse(status_code=422, content={"detail": errors})
+
+    @app.get("/", include_in_schema=False)
+    def root() -> RedirectResponse:
+        """The bare address opens the interactive documentation."""
+        return RedirectResponse("/docs")
 
     @app.get("/health", response_model=Health)
     def health(request: Request) -> Health:
