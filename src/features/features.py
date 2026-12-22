@@ -8,7 +8,7 @@ from pathlib import Path
 
 import polars as pl
 
-from src.ingest.collector import DATA_DIR
+from src.config import DATA_DIR
 
 KLINE_DIR = DATA_DIR / "kline"
 
@@ -34,8 +34,8 @@ def load_candles(path: Path = KLINE_DIR) -> pl.DataFrame:
 def to_candles(kline_rows: pl.DataFrame) -> pl.DataFrame:
     """Stored kline rows (collector / backfill columns) to one clean candle per symbol and minute.
 
-    Used for both the training data (load_candles) and live serving (src/features/live.py),
-    so the two can never be prepared differently.
+    Kept separate from load_candles so the same cleaning can be reused on kline rows
+    from any source (for example the reference live collector).
     """
     return (
         kline_rows

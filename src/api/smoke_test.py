@@ -1,8 +1,8 @@
 """
 This file checks a RUNNING API from the outside, the way a user would.
 
-It is used after `docker run` and in CI (GitHub Actions) before a model may be
-promoted to production (src.models.tracking promote ... --smoke-test-passed).
+Use it after `docker run` to check the container works, and before promoting a
+model to production (src.models.tracking promote ... --smoke-test-passed).
 
 Checks:
 1. GET /health answers 200 with status "ok" and a model version
@@ -22,18 +22,7 @@ import time
 
 import httpx
 
-from src.features.features import FEATURE_COLUMNS
-
-# A typical quiet hour for BTC: small moves, normal volume, mid-range, Tuesday 13:00 UTC.
-SAMPLE_ROW = {
-    "symbol": "BTCUSDT",
-    "return_5m": 0.0004, "return_15m": -0.0006, "return_60m": 0.0012, "return_240m": 0.0031,
-    "volatility_15m": 0.0007, "volatility_60m": 0.0008, "volatility_240m": 0.0009,
-    "volume_ratio": 1.1, "trades_ratio": 1.05, "range_position": 0.62,
-    "hour": 13, "weekday": 2,
-}
-assert set(SAMPLE_ROW) - {"symbol"} == set(FEATURE_COLUMNS), "SAMPLE_ROW must have every model feature"
-
+from src.api.app import EXAMPLE_ROW
 
 class SmokeTestFailed(AssertionError):
     pass
@@ -64,7 +53,7 @@ def run_smoke_test(client: httpx.Client) -> dict:
     check(health.get("status") == "ok", f"/health status is {health.get('status')!r}")
     check(bool(health.get("model_version")), "/health has no model version")
 
-    response = client.post("/predict", json={"rows": [SAMPLE_ROW]})
+    response = client.post("/predict", json={"rows": [EXAMPLE_ROW]})
     check(response.status_code == 200, f"/predict answered {response.status_code}: {response.text[:300]}")
     body = response.json()
     check(body.get("model_version") == health["model_version"], "/predict and /health disagree on the model version")
@@ -74,7 +63,7 @@ def run_smoke_test(client: httpx.Client) -> dict:
     check(all(math.isfinite(p) and 0 <= p <= 1 for p in probabilities.values()), f"bad probabilities {probabilities}")
     check(abs(sum(probabilities.values()) - 1) < 1e-6, f"probabilities sum to {sum(probabilities.values())}")
 
-    bad = client.post("/predict", json={"rows": [{**SAMPLE_ROW, "hour": 99}]})
+    bad = client.post("/predict", json={"rows": [{**EXAMPLE_ROW, "hour": 99}]})
     check(bad.status_code == 422, f"an invalid row answered {bad.status_code}, expected 422")
     return health
 

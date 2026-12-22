@@ -1,21 +1,24 @@
 # market-pipeline-mlops: project blueprint v3
 
-_Living document, last updated 20 Dec 2026. Replaces the v2 PDF (`market-pipeline-mlops_Blueprint_v2.pdf`, kept for reference). Update this file as decisions change._
+_Living document, last updated 22 Dec 2026. Replaces the v2 PDF (`market-pipeline-mlops_Blueprint_v2.pdf`, kept for reference). Update this file as decisions change._
 
 ## Summary
 
-A single repository that turns Binance market data into a clean, tested dataset, compares direction models
-under walk-forward validation, checks whether their signals make money after trading fees, and serves the
-chosen model behind a versioned API with drift monitoring. The project shows data engineering, data science,
-MLOps and quant skills in one system.
+A single repository that turns **historical** Binance market data into a clean, tested dataset, compares
+direction models under walk-forward validation, checks whether their signals make money after trading fees, and
+serves the chosen model behind a versioned API, with MLflow tracking and Docker. The project shows data
+engineering, data science, MLOps and quant skills in one system.
+
+**Workflow:** collect historical data -> clean it and build features -> train and compare models -> pick the best
+-> predict.
 
 ## What changed from v2
 
 | Topic | v2 plan | v3 decision | Why |
 |---|---|---|---|
 | Data source | Live order-book feed collected from week 1 | **Historical Binance 1-minute candles** (2017 to now) for training; live collector parked | Years of history are available right away; live data would take months to build up |
-| Live collector | Running continuously | **Built and tested, not running.** Used later for shadow-mode predictions | Not needed to train; keeps scope small |
-| Paper trading | Implied | **Dropped.** Optional shadow mode during monitoring instead | A few weeks of live trades proves little; the backtest on held-out data is stronger evidence |
+| Live collector | Running continuously | **Reference only.** Built and tested, never run by the pipeline | The project uses historical data only; kept for anyone extending it to live data |
+| Paper trading | Implied | **Dropped**, along with any live predictions | A few weeks of live trades proves little; the backtest on held-out data is stronger evidence |
 | Storage naming | bronze / silver / gold | `data/raw` (bronze), `data/features` (gold) | Plain names are easier to follow |
 | Features | Microstructure (spread, depth imbalance, microprice) | **Candle-based** (returns, volatility, volume, range, time) | Binance has no downloadable order-book history |
 | Target | Volatility first, direction second | **Fee-aware direction** (`trade_label`); volatility kept as a possible later target | The strategy needs a buy / don't-buy decision |
@@ -27,24 +30,21 @@ MLOps and quant skills in one system.
 
 | Stage | Status | Notes |
 |---|---|---|
-| Ingestion: schemas, collector, backfill | Done | Collector parked until shadow mode |
+| Ingestion: schemas, backfill | Done | `collector.py` kept as a reference only |
 | Data download | Done | Complete and checksum-verified |
 | Features, labels, dataset | Done | Outage-safe, fee-aware labels |
 | Models: data, splits, baselines | Done | `data.py`, `splits.py`, `baseline.py` |
-| Models: LogReg, LightGBM, XGBoost, evaluation | Done | `models.py`, `evaluate.py`; 25 tests in `tests/test_models.py` |
+| Models: LogReg, LightGBM, XGBoost, evaluation | Done | `models.py`, `evaluate.py`; tests in `tests/test_models.py` |
 | Backtest (long-only, fees) | Done | `src/backtest/backtest.py`; tests in `tests/test_backtest.py` |
-| Final model and test scoring | Built | `src/models/train.py`; not yet run on the real data |
-| MLflow tracking and registry | Built | `src/models/tracking.py`; 18 tests in `tests/test_train.py` |
-| Live features for serving | Built | `src/features/live.py`; 12 tests in `tests/test_live.py`; not yet run against Binance |
-| FastAPI | Built | `src/api/`; 19 tests in `tests/test_api.py` |
-| Docker | Built | `Dockerfile`, `requirements-serve.txt`, smoke test `src/api/smoke_test.py`; 6 tests in `tests/test_serving.py` |
-| CI (GitHub Actions) | Built | `.github/workflows/ci.yml`: tests, then Docker build + demo model + smoke test; not yet run on GitHub |
-| Cloud deploy | Skipped for now | The image is deploy-ready (`$PORT`, health check); may be added later on a free tier |
-| Drift monitoring and shadow mode | Built | `src/monitoring/`, `.github/workflows/shadow.yml`; 19 tests in `tests/test_monitoring.py`; needs the real model and a first run |
-| Orchestration (Airflow) and dbt | Dropped | A few batch commands; GitHub Actions already schedules the hourly job |
-| README, docs, results | Done | `README.md`: overview, results, architecture, how to run every stage |
+| Final model, test scoring, MLflow | Done | `src/models/train.py`, `tracking.py`; tests in `tests/test_train.py` |
+| Predictions on historical data | Done | `src/models/predict.py` |
+| FastAPI | Done | `src/api/`; tests in `tests/test_api.py` |
+| Docker | Done | `Dockerfile`, `requirements-serve.txt`, smoke test; tests in `tests/test_serving.py` |
+| CI (GitHub Actions) | Done | `.github/workflows/ci.yml`: the test suite on every push |
+| README, docs, results | Done | `README.md`, `RUNNING.md` |
+| Live features, shadow mode, drift monitoring, cloud deploy, Airflow, dbt | Dropped | Outside the scope: historical data only (see "Dropped from scope") |
 
-Overall: all stages built. Left: run the final steps on the real data, and the first CI and shadow runs on GitHub.
+Overall: done. Left: run the final steps on the real data (`train --score-test`, then `predict`).
 
 ## 1. Data (done)
 
@@ -233,7 +233,7 @@ and `data/results/walk_forward_predictions.parquet` (817,360 out-of-sample proba
 
 **Configurations tried in total:** 10 (models x windows) x 4 thresholds = 40.
 
-## 5. Final model and MLflow (built, not yet run on the real data)
+## 5. Final model and MLflow (done)
 
 **Model:** LightGBM. It tied XGBoost on walk-forward log loss and is the simpler and faster of the two.
 
@@ -254,7 +254,7 @@ and `data/results/walk_forward_predictions.parquet` (817,360 out-of-sample proba
 - `log-comparison`: one run per model and window, with every fold's scores.
 - The final run logs parameters, walk-forward and test metrics, the metadata file and the model.
 - The model is registered as `trade-signal` and labelled `staging`.
-- `promote` gives it the `production` alias only if the CI smoke test passed **and** it beat both baselines on
+- `promote` gives it the `production` alias only if the smoke test passed **and** it beat both baselines on
   the final test. The API will serve the `production` model.
 
 **Run:**
@@ -266,48 +266,37 @@ python -m src.models.tracking promote <version> --smoke-test-passed
 mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5001   # then open http://localhost:5001
 ```
 
-## 6. Live features (built, not yet run against Binance)
+## 6. Predictions (done)
 
-`src/features/live.py` builds the newest feature row for each coin, for the API.
+`src/models/predict.py`: the trained model's predictions on the historical dataset, next to what actually happened.
 
-- **Source:** Binance REST `GET /api/v3/klines` on `data-api.binance.vision` (public, market data only).
-  The last 1,500 one-minute candles per coin, fetched in pages of 1,000.
-- **Same code as training:** the REST candles have the same 12 columns as the daily history files, so they go through
-  `format_klines` and `split_valid` (backfill), `to_candles` (shared with `load_candles`) and `build_features`.
-  A test checks that a live row equals the training row for the same minute.
-- **Refuses bad inputs** (raises `FeaturesUnavailable`, so the API answers "no prediction"):
-  - an outage or a candle that fails the range check anywhere in the 24-hour look-back
-  - too little history, or a coin with no candles
-  - a newest candle more than 5 minutes old
-- The candle that is still forming is dropped, as in training.
-- **Run:** `python -m src.features.live`
+- By default, the newest 5 hours of each coin in the **test period**, data the model never trained on.
+- Columns: P(down), P(no trade), P(up), the `long` / `cash` signal, the actual outcome (up / no trade / down by
+  more than the fees) and the actual return.
+- `--json` prints the same rows as a request body for the API's `POST /predict`.
+- **Run:** `python -m src.models.predict` (`--hours 24`, `--split val`, `--model-dir ...`)
 
-**Note:** training rows are sampled on the hour (minute 0), but live rows exist every minute. The API should
-predict on the hour, or accept that off-hour rows were never seen in training.
-
-## 7. Prediction API (built)
+## 7. Prediction API (done)
 
 `src/api/app.py` (FastAPI). Start it with `uvicorn src.api.app:app --port 8000`.
 
 | Endpoint | What it does |
 |---|---|
-| `GET /health` | Model name, version, registry version, where it was loaded from, training end date, whether it beat the baselines on the final test, newest live feature time |
-| `POST /predict` | Probabilities for feature rows sent in the request (up to 1,000). Needs no network, so CI can smoke-test it |
-| `GET /predict/latest` | Fetches the newest Binance candles (`src/features/live.py`) and predicts for BTC and ETH |
-| `GET /docs` | Interactive documentation |
+| `GET /health` | Model name, version, registry version, where it was loaded from, training end date, whether it beat the baselines on the test period |
+| `POST /predict` | Probabilities for feature rows sent in the request (up to 1,000) |
+| `GET /docs` | Interactive documentation; `POST /predict` is pre-filled with an example row |
+| `GET /` | Opens `/docs` |
 
 - Every prediction carries the model name and version.
-- `signal` is `long` if P(up) > `SIGNAL_THRESHOLD` (default 0.50), else `cash`. It is for research and shadow mode:
-  the backtest found no threshold that beats buy-and-hold after fees.
-- Live rows carry `on_the_hour`, because the model was trained only on rows at minute 0.
-- **Errors:** bad or non-finite feature values give 422 (naming the field), unclean or stale live features 503,
-  Binance unreachable 502.
+- `signal` is `long` if P(up) > `SIGNAL_THRESHOLD` (default 0.50), else `cash`. It is for research only: the
+  backtest found no threshold that beats buy-and-hold after fees.
+- **Errors:** bad or non-finite feature values give 422, naming the field.
 - **Which model** (`src/api/loader.py`, environment variables):
   - `MODEL_SOURCE=dir` (default): `MODEL_DIR`, or the newest folder under `data/models`
   - `MODEL_SOURCE=registry`: `MODEL_ALIAS` (default `production`) from `MLFLOW_TRACKING_URI`
 - A model trained on different features or classes is refused at start-up, so a stale model is never served.
 
-## 8. Docker (built)
+## 8. Docker (done)
 
 ```
 docker build -t market-pipeline-api .
@@ -315,75 +304,36 @@ docker run -p 8000:8000 -v "$(pwd)/data/models:/app/data/models:ro" market-pipel
 python -m src.api.smoke_test --url http://localhost:8000 --retries 15
 ```
 
-- **Image:** `python:3.13-slim` plus `libgomp1` (needed by LightGBM), about 820 MB. Runs as a non-root user,
-  has a Docker `HEALTHCHECK` on `/health`, and listens on `$PORT` (default 8000) for cloud platforms.
+- **Image:** `python:3.13-slim` plus `libgomp1` (needed by LightGBM). Runs as a non-root user, has a Docker
+  `HEALTHCHECK` on `/health`, and listens on `$PORT` (default 8000).
 - **Packages:** `requirements-serve.txt`, pinned. A saved model must be loaded with the scikit-learn and LightGBM
-  versions it was trained with, so train with these versions too. pytest, MLflow and XGBoost are left out
-  (XGBoost is now imported only when an XGBoost model is built).
+  versions it was trained with, so train with these versions too. pytest, MLflow, XGBoost and websockets are
+  left out.
 - **Model:** not baked in. Mount `data/models` and the newest version is served, or set `MODEL_DIR`. With no model,
   the container stops at start-up with a clear message.
 - **Smoke test** (`src/api/smoke_test.py`): `/health` is ok, `/predict` returns valid probabilities with the same
-  model version, and a bad row gets 422. Exit code 0 or 1, for CI and for
-  `python -m src.models.tracking promote <version> --smoke-test-passed`.
+  model version, and a bad row gets 422. Exit code 0 or 1.
 
-## 9. CI (built, not yet run on GitHub)
+## 9. CI (done)
 
-`.github/workflows/ci.yml`, on every push and pull request:
+`.github/workflows/ci.yml` runs the whole test suite (Python 3.13) on every push and pull request. The tests use
+made-up data only, so CI needs no Binance data.
 
-1. **Tests:** Python 3.13, `pip install -r requirements.txt`, the whole pytest suite.
-2. **Docker** (after the tests pass):
-   - build the image
-   - make a demo model (`python -m src.api.demo_model`) with the image's pinned `requirements-serve.txt`
-   - run the container with the demo model mounted
-   - `python -m src.api.smoke_test` and wait for Docker's health check to report `healthy`
-   - print the container logs
+## Dropped from scope
 
-The demo model is trained on made-up data, because CI has no Binance data. Its metadata and `/health` say
-`"demo": true`, and it cannot be promoted, because it was never scored on the final test.
+The project predicts from historical data only. These were built or planned at some point and then removed
+(22 Dec 2026) to keep the repository focused:
 
-A green run is what `promote <version> --smoke-test-passed` stands for.
+| Item | Why dropped |
+|---|---|
+| Live features and `GET /predict/latest` | Needs live Binance data; the project uses historical data only |
+| Shadow mode and drift monitoring | Need hourly live data; the scheduled job also failed without a `shadow-log` branch |
+| CI Docker job and demo model | Only needed to test Docker without real data; the image is checked by hand with the smoke test |
+| Cloud deploy | Not needed for the project; the image is ready for it (`$PORT`, health check) |
+| Airflow and dbt | The pipeline is a few batch commands run in order |
 
-## 10. Cloud deploy (skipped for now)
-
-Skipped on 20 Dec 2026 to keep the scope small. The image already reads `$PORT` and has a health check, so it can
-be deployed later on a free tier (for example Cloud Run or Render) without code changes. Shadow mode can run as a
-scheduled GitHub Actions job in place of an always-on service.
-
-## 11. Monitoring and shadow mode (built, not yet run against Binance)
-
-**Drift checks** (`src/monitoring/drift.py`):
-
-- PSI and KS for each feature: recent rows vs a reference profile built from the **last 12 months** of development
-  data. The whole history would always look like drift, because markets have calmed since 2017 to 2021.
-- PSI < 0.10 ok, 0.10 to 0.25 watch, > 0.25 drift. Fewer than 50 recent rows gives `too_few_rows`.
-- The profile is a small JSON file (decile edges, bin shares and a 5,000-value sample per feature).
-
-**Shadow mode** (`src/monitoring/shadow.py`), once an hour, nothing traded:
-
-1. **Predict** for the candle at HH:00 (like every training row), from live Binance data, and append to
-   `predictions.csv`. A rerun in the same hour adds nothing. An outage, a missing HH:00 candle or a run more
-   than 45 minutes late skips the hour.
-2. **Resolve** earlier predictions once the real candle 60 minutes later exists (the training label rule).
-3. **Report** to `report.md`: log loss, Brier and accuracy on resolved hours next to the final-test scores, the
-   long-only backtest after fees vs buy-and-hold, and the drift table for the last 30 days.
-
-**Where it runs:** `.github/workflows/shadow.yml`, every hour at minute 3. The model, profile, log and report live
-on a separate `shadow-log` branch, and each run commits to it. If Binance refuses GitHub's servers, the run fails
-(GitHub emails you); the same command then runs on a laptop.
-
-**One-time set-up** (after training the real model, from the repository folder):
-
-```
-git worktree add --orphan -b shadow-log ../shadow-data
-python -m src.monitoring.shadow init --model-dir data/models/<version> --out ../shadow-data
-cd ../shadow-data && git add -A && git commit -m "Start shadow mode" && git push -u origin shadow-log
-```
-
-Then enable the "Shadow mode" workflow in the GitHub Actions tab and click "Run workflow" once to test it.
-The model must be trained with the pinned `requirements-serve.txt` versions. The demo model is refused.
-
-**Laptop fallback:** run `python -m src.monitoring.shadow run --dir ../shadow-data` a few minutes after every hour
-(cron on Mac / Linux, Task Scheduler on Windows), then commit and push `../shadow-data`.
+`src/ingest/collector.py` stays as a reference for anyone who wants to extend the project to live data or paper
+trading; nothing in the pipeline imports it except the backfill's dead-letter helper.
 
 ## Decision log
 
@@ -411,7 +361,8 @@ The model must be trained with the pinned `requirements-serve.txt` versions. The
 | 20 Dec 2026 | CI: tests, then Docker build and smoke test with a demo model |
 | 20 Dec 2026 | Cloud deploy skipped for now; may be added later |
 | 20 Dec 2026 | Shadow mode runs hourly in GitHub Actions; model and logs on a separate `shadow-log` branch; drift reference = last 12 months |
-| 20 Dec 2026 | Airflow and dbt dropped: the pipeline is a few batch commands and GitHub Actions already schedules the hourly job |
+| 20 Dec 2026 | Airflow and dbt dropped: the pipeline is a few batch commands |
+| 22 Dec 2026 | Scope cut to historical data only: live features, `/predict/latest`, shadow mode, drift monitoring, the CI Docker job and the demo model removed; `predict.py` added for predictions on historical data; shared settings moved to `src/config.py` so the pipeline no longer depends on the collector |
 
 ## Risks
 

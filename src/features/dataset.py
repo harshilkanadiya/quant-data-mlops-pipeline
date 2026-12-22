@@ -13,7 +13,7 @@ from pathlib import Path
 import polars as pl
 
 from src.features.features import FEATURE_COLUMNS, build_features, load_candles
-from src.ingest.collector import PROJECT_ROOT
+from src.config import PROJECT_ROOT
 
 log = logging.getLogger("dataset")
 

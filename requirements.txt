@@ -12,4 +12,3 @@ joblib
 mlflow>=3
 fastapi
 uvicorn
-scipy

@@ -29,7 +29,7 @@ import mlflow.sklearn
 import polars as pl
 from mlflow import MlflowClient
 
-from src.ingest.collector import PROJECT_ROOT
+from src.config import PROJECT_ROOT
 from src.models.evaluate import BASELINE, RESULTS_DIR
 from src.models.train import METADATA_FILE, TEST_PREDICTIONS_FILE
 

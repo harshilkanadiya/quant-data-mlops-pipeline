@@ -1,4 +1,8 @@
 """
+REFERENCE ONLY: the pipeline trains on historical data (backfill.py) and never runs
+this file. It is kept for anyone who wants to extend the project to live data or
+paper trading.
+
 basically this file is on top of schemas such that it constantly 
 stays in connection with binance and parses message according to
 the schemas wejust defined and stores it safely, also if the message is invalid it keeps it the dead letter file 
@@ -16,6 +20,8 @@ from pathlib import Path
 import polars as pl
 import websockets
 
+# paths and coins are shared with the rest of the pipeline
+from src.config import DATA_DIR, DEAD_LETTER_PATH, SYMBOLS
 from src.ingest.schemas import (
     DepthUpdate,
     Kline,
@@ -30,13 +36,8 @@ log = logging.getLogger("collector")
 
 BINANCE_WS_BASE = "wss://data-stream.binance.vision/stream"
 
-SYMBOLS = ["btcusdt", "ethusdt"]
 STREAM_KINDS = ["trade", "kline_1m", "depth@100ms"]
 STREAMS = [f"{symbol}@{kind}" for symbol in SYMBOLS for kind in STREAM_KINDS]
-
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DATA_DIR = PROJECT_ROOT / "data" / "raw"
-DEAD_LETTER_PATH = PROJECT_ROOT / "data" / "dead_letter" / "rejected.jsonl"
 
 FLUSH_EVERY_N = 1_000
 FLUSH_EVERY_S = 30.0

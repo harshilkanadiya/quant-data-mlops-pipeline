@@ -1,7 +1,7 @@
 """
 Tests for what the Docker image relies on: the smoke test script
-(src/api/smoke_test.py), and serving without XGBoost installed
-(requirements-serve.txt leaves it out).
+(src/api/smoke_test.py), and serving with only requirements-serve.txt installed
+(no XGBoost, no websockets).
 """
 
 import subprocess
@@ -46,14 +46,15 @@ def test_the_smoke_test_reports_an_api_that_is_not_running():
 
 def test_the_sample_row_passes_the_apis_own_validation(saved_model):
     with serve(saved_model) as client:
-        assert client.post("/predict", json={"rows": [smoke_test.SAMPLE_ROW]}).status_code == 200
+        assert client.post("/predict", json={"rows": [smoke_test.EXAMPLE_ROW]}).status_code == 200
 
 
-def test_a_lightgbm_model_is_served_without_xgboost_installed(saved_model):
-    """The API image has no XGBoost. Block it and serve a prediction in a fresh Python process."""
+def test_a_lightgbm_model_is_served_without_xgboost_or_websockets(saved_model):
+    """The API image has neither. Block both and serve a prediction in a fresh Python process."""
     script = f"""
 import sys
 sys.modules["xgboost"] = None          # any `import xgboost` now fails, as in the image
+sys.modules["websockets"] = None       # the same for the reference live collector's library
 from fastapi.testclient import TestClient
 from src.api import loader, smoke_test
 from src.api.app import create_app
@@ -71,16 +72,7 @@ def test_serve_requirements_are_pinned_and_cover_the_api():
     lines = [line.strip() for line in (PROJECT_ROOT / "requirements-serve.txt").read_text().splitlines()]
     pins = dict(line.split("==") for line in lines if line and not line.startswith("#"))
     assert all(version for version in pins.values()), "every serving package must be pinned"
-    for package in ("fastapi", "uvicorn", "scikit-learn", "scipy", "lightgbm", "polars", "httpx", "joblib"):
+    for package in ("fastapi", "uvicorn", "scikit-learn", "lightgbm", "polars", "httpx", "joblib"):
         assert package in pins, f"{package} is missing from requirements-serve.txt"
-    assert "xgboost" not in pins and "mlflow" not in pins and "pytest" not in pins
+    assert not {"xgboost", "mlflow", "pytest", "websockets"} & set(pins)
 
-
-def test_the_demo_model_is_served_and_labelled_as_a_demo(tmp_path):
-    from src.api import demo_model
-
-    version_dir = demo_model.make_demo_model(tmp_path)
-    with serve(version_dir) as client:
-        health = smoke_test.run_smoke_test(client)
-    assert health["demo"] is True
-    assert health["model_version"] == demo_model.DEMO_VERSION

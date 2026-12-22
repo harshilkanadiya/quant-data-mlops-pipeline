@@ -15,7 +15,7 @@ import pytest
 
 from src.features.dataset import HORIZON_MINUTES
 from src.features.features import FEATURE_COLUMNS
-from src.ingest import collector
+from src import config
 from src.models import models
 from src.models.baseline import LAST_HOUR, LastHourBaseline, PriorBaseline, last_hour_class
 from src.models.data import TARGET_CLASSES, to_xy
@@ -158,8 +158,8 @@ def test_lightgbm_learns_the_planted_signal(small_trees):
 
 
 def test_purge_covers_every_coin_for_the_whole_label_horizon():
-    assert models.ROWS_PER_HOUR == len(collector.SYMBOLS)
-    assert models.PURGE_ROWS == len(collector.SYMBOLS) * math.ceil(HORIZON_MINUTES / 60)
+    assert models.ROWS_PER_HOUR == len(config.SYMBOLS)
+    assert models.PURGE_ROWS == len(config.SYMBOLS) * math.ceil(HORIZON_MINUTES / 60)
 
 
 def test_early_stopping_splits_grow_purge_watch_without_overlap(small_trees, monkeypatch):

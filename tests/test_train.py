@@ -8,7 +8,7 @@ Based on Yuva444's tests in commit 8e16486.
 
 import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 import polars as pl
@@ -269,3 +269,42 @@ def test_a_model_trained_without_the_final_test_cannot_be_promoted(dev, tmp_path
 
     with pytest.raises(tracking.PromotionRefused, match="unknown"):
         tracking.promote_to_production(version, smoke_test_passed=True, tracking_uri=uri)
+
+
+# ---------- predict: the last step on historical data ----------
+
+def test_predict_shows_the_newest_hours_with_what_actually_happened(dev, small_trees):
+    from src.models import predict
+
+    model = train.fit_final_model(dev)
+    rows = predict.newest_rows(dev, hours=3)
+    assert rows.height == 6 and set(rows["symbol"]) == {"BTCUSDT", "ETHUSDT"}
+    assert rows["time"].min() == dev["time"].max() - timedelta(hours=2)
+
+    result = predict.predict_rows(model, rows)
+    assert np.allclose(result.select(f"p_{c}" for c in CLASS_NAMES).to_numpy().sum(axis=1), 1.0)
+    assert set(result["signal"]) <= {"long", "cash"}
+    expected = rows["trade_label"].replace_strict(predict.OUTCOMES, return_dtype=pl.String)
+    assert result["actual"].to_list() == expected.to_list()
+
+
+def test_predict_json_is_a_valid_api_request(dev, saved_api_model):
+    from fastapi.testclient import TestClient
+
+    from src.api import loader
+    from src.api.app import create_app
+    from src.models import predict
+
+    body = predict.api_request(predict.newest_rows(dev, hours=2).with_columns(
+        pl.lit(13).alias("hour"), pl.lit(2).alias("weekday")))   # made-up rows have random hour values
+    app = create_app(loader=lambda: loader.load_from_dir(saved_api_model), threshold=0.5)
+    with TestClient(app) as client:
+        response = client.post("/predict", json=json.loads(json.dumps(body)))
+    assert response.status_code == 200
+    assert len(response.json()["predictions"]) == 4
+
+
+@pytest.fixture
+def saved_api_model(dev, tmp_path, small_trees):
+    version_dir, _, _ = train.train_and_save(dev.head(2000), out_dir=tmp_path / "models")
+    return version_dir

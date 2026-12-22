@@ -16,7 +16,8 @@ from pathlib import Path
 import httpx
 import polars as pl
 
-from src.ingest.collector import DATA_DIR, SYMBOLS, write_dead_letter
+from src.config import DATA_DIR, SYMBOLS
+from src.ingest.collector import write_dead_letter
 from src.ingest.schemas import Rejection, RejectReason
 
 log = logging.getLogger("backfill")

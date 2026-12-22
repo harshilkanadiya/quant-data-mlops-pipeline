@@ -15,7 +15,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from src.features.dataset import HORIZON_MINUTES
-from src.ingest.collector import SYMBOLS
+from src.config import SYMBOLS
 from src.models.baseline import LastHourBaseline, PriorBaseline
 
 RANDOM_STATE = 42
