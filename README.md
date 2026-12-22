@@ -36,7 +36,8 @@ flowchart LR
 
 The models find a **real signal**: every model beats both baselines in all 10 walk-forward folds, and every
 strategy makes money before fees. But **at a 1-hour horizon the signal does not survive Binance's 0.2%
-round-trip fee**: 20 of 24 model strategies lose money after fees, and none beats buy-and-hold. This matches
+round-trip fee**: in walk-forward, 20 of 24 model strategies lose money after fees and none beats
+buy-and-hold, and on the held-out final test every threshold loses money. This matches
 published research on hourly crypto signals, and the project reports it as is instead of tuning until something
 looks profitable.
 
@@ -56,6 +57,31 @@ looks profitable.
 
 Where the edge comes from: the models predict *whether* the price will move more than the fees well (AUC 0.71),
 but the *direction* only weakly (AUC 0.55), and a long-only strategy needs the direction.
+
+### Final test (held out, scored once: 2026-09-01 to 2026-12-15)
+
+The test period was never used for any choice and was scored a single time. It confirms the walk-forward result.
+
+| Final test, 2,543 rows | Log loss | Accuracy | Move AUC | Direction AUC |
+|---|---|---|---|---|
+| **LightGBM** | **0.9532** | **53.6%** | **0.72** | 0.52 |
+| `last_hour` baseline | 1.0436 | 45.3% | 0.59 | 0.53 |
+| `prior` baseline | 1.0689 | 51.0% | 0.50 | 0.50 |
+
+| Long-only backtest, final test | Before fees | After fees | Max drawdown | Trades | Time in market |
+|---|---|---|---|---|---|
+| LightGBM, P(up) > 0.40 | -13% | -34% | -36% | 135 | 10.5% |
+| LightGBM, P(up) > 0.45 | -4% | -20% | -22% | 90 | 5.3% |
+| LightGBM, P(up) > 0.50 | -14% | -20% | -22% | 37 | 1.9% |
+| LightGBM, P(up) > 0.55 | -4% | -7% | -9% | 14 | 0.6% |
+| Buy-and-hold BTC + ETH | -43% | -43% | -53% | - | 100% |
+
+- **The model beats both baselines** on log loss, so it passes the promotion rule (`beats_baselines: true`).
+- It again predicts **whether** the price moves more than the fees well (AUC 0.72), but the **direction** no better
+  than the `last_hour` baseline (0.52), the same pattern as in walk-forward.
+- The market fell 43% in this period. Every threshold lost less than buy-and-hold, but mainly because the
+  strategy sat in cash 90% to 99% of the time. Every threshold still lost money, before and after fees, so this
+  is not a profitable trading signal.
 
 ## Repository layout
 

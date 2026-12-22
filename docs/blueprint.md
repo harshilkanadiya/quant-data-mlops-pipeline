@@ -44,7 +44,7 @@ engineering, data science, MLOps and quant skills in one system.
 | README, docs, results | Done | `README.md`, `RUNNING.md` |
 | Live features, shadow mode, drift monitoring, cloud deploy, Airflow, dbt | Dropped | Outside the scope: historical data only (see "Dropped from scope") |
 
-Overall: done. Left: run the final steps on the real data (`train --score-test`, then `predict`).
+Overall: done. The whole pipeline has been run end to end on the real data, including the one-time final test (section 5).
 
 ## 1. Data (done)
 
@@ -257,6 +257,27 @@ and `data/results/walk_forward_predictions.parquet` (817,360 out-of-sample proba
 - `promote` gives it the `production` alias only if the smoke test passed **and** it beat both baselines on
   the final test. The API will serve the `production` model.
 
+**Final test result** (scored once on 20 Dec 2026; 2026-09-01 to 2026-12-15, 2,543 rows):
+
+| | Log loss | Brier | Accuracy | Move AUC | Direction AUC |
+|---|---|---|---|---|---|
+| LightGBM | 0.9532 | 0.5643 | 53.6% | 0.720 | 0.524 |
+| `last_hour` | 1.0436 | 0.6274 | 45.3% | 0.588 | 0.530 |
+| `prior` | 1.0689 | 0.6462 | 51.0% | 0.500 | 0.500 |
+
+| Threshold | After fees | Before fees | Sharpe | Max drawdown | Trades | Time in market |
+|---|---|---|---|---|---|---|
+| 0.40 | -33.9% | -13.5% | -4.03 | -36.2% | 135 | 10.5% |
+| 0.45 | -20.1% | -4.5% | -2.57 | -21.7% | 90 | 5.3% |
+| 0.50 | -20.0% | -13.9% | -3.73 | -22.3% | 37 | 1.9% |
+| 0.55 | -6.5% | -3.9% | -1.79 | -8.8% | 14 | 0.6% |
+| Buy-and-hold | -42.7% | -42.7% | -3.38 | -52.5% | - | 100% |
+
+- Beats both baselines on log loss (`beats_baselines: true`), so it may be promoted to `production`.
+- Same pattern as walk-forward: good at whether a fee-sized move happens (AUC 0.72), not at its direction (0.52).
+- In a falling market every threshold lost less than buy-and-hold, mostly by staying in cash; all still lost
+  money before and after fees. The conclusion stands: no profitable long-only signal at a 1-hour horizon.
+
 **Run:**
 
 ```
@@ -363,6 +384,7 @@ trading; nothing in the pipeline imports it except the backfill's dead-letter he
 | 20 Dec 2026 | Shadow mode runs hourly in GitHub Actions; model and logs on a separate `shadow-log` branch; drift reference = last 12 months |
 | 20 Dec 2026 | Airflow and dbt dropped: the pipeline is a few batch commands |
 | 22 Dec 2026 | Scope cut to historical data only: live features, `/predict/latest`, shadow mode, drift monitoring, the CI Docker job and the demo model removed; `predict.py` added for predictions on historical data; shared settings moved to `src/config.py` so the pipeline no longer depends on the collector |
+| 23 Dec 2026 | Final test scored once: LightGBM beats both baselines (log loss 0.953 vs 1.044 and 1.069) but loses money at every threshold; results recorded as is |
 
 ## Risks
 
